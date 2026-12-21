@@ -1,0 +1,39 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: abukamal-game
+    steps:
+      - uses: actions/checkout@v5
+      - run: unzip -q abukamal-android-v3.zip
+        working-directory: .
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm install
+      - run: npm test
+      - run: npm run build
+      - run: npx cap add android
+      - run: npx cap sync android
+      - run: mkdir -p ~/.android && cp keys/TEST-ONLY-debug.keystore ~/.android/debug.keystore
+      - run: ./gradlew assembleDebug
+        working-directory: abukamal-game/android
+      - name: Verify the APK
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          unzip -l "$APK" | grep -q 'assets/public/app.js'
+          unzip -l "$APK" | grep -q 'assets/public/data/chunks/0_0.json'
+          unzip -p "$APK" assets/capacitor.plugins.json | grep -q '@capacitor/preferences'
+          unzip -p "$APK" 'classes*.dex' | grep -a 'com/capacitorjs/plugins/preferences/PreferencesPlugin' > /dev/null
+          "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify "$APK"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: abukamal-debug-apk
+          path: abukamal-game/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
